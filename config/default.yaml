@@ -1,0 +1,97 @@
+# =============================================================================
+# Federated Learning for Medical Image Classification — default configuration
+# Every tunable number lives here. Code reads from this file; no magic numbers.
+# Override any value from the CLI, e.g.:  --set training.epochs=5 data.image_size=64
+# =============================================================================
+
+seed: 42                       # one seed controls Python, NumPy and PyTorch RNGs
+device: auto                   # "auto" -> cuda if available, else cpu
+
+paths:
+  data_dir: data               # where medmnist .npz files are cached
+  results_dir: results         # metrics JSON / CSV / plots go here
+
+data:
+  dataset: pneumoniamnist      # MedMNIST dataset name (binary: 0=normal, 1=pneumonia)
+  image_size: 28               # 28 | 64 | 128 | 224  (28 is fast on CPU; use 64/128 on GPU)
+  num_workers: 0               # DataLoader workers (0 = main process; safest on Windows/Colab)
+  normalize_mean: 0.5          # images are scaled to [0,1] then normalized with these
+  normalize_std: 0.5
+  augment: true                # light augmentation on training images only
+  aug_rotation_deg: 10         # random rotation range (degrees)
+
+partition:
+  num_clients: 4               # number of simulated hospitals
+  mode: dirichlet              # iid | dirichlet
+  alpha: 0.5                   # Dirichlet concentration over labels (dirichlet mode only):
+                               #   0.1 = very uneven (hospitals dominated by one class)
+                               #   100 = almost identical to IID
+  unequal_sizes: false         # iid: draw hospital sizes from Dirichlet(size_alpha)
+                               # dirichlet: let sizes vary freely (otherwise kept ~balanced)
+  size_alpha: 2.0              # how uneven sizes are when unequal_sizes=true (smaller = more uneven)
+  min_samples_per_client: 50   # every hospital gets at least this many training images
+  max_resample_tries: 1000     # Dirichlet draws retried until the minimum size is met
+  report_alphas: [100, 1.0, 0.5, 0.1]   # alphas shown in the comparison figure
+
+local_only:
+  epochs: 10                   # each hospital trains alone for this many epochs
+
+federated:
+  strategy: fedavg             # fedavg | fedprox | median | krum
+  num_rounds: 30               # communication rounds
+  local_epochs: 2              # epochs each hospital trains per round
+  fraction_train: 1.0          # fraction of hospitals sampled for training each round
+  fraction_evaluate: 1.0       # fraction sampled for federated (local-val) evaluation
+  client_num_cpus: 1           # CPU cores reserved per simulated hospital (Ray)
+  torch_threads_per_client: 1  # torch threads per hospital; keeps parallel clients from fighting over cores
+  round_timeout_sec: 600       # how long the server waits for replies each round
+  run_timeout_sec: 3600        # wrapper gives up waiting for results after this long
+
+fedprox:
+  proximal_mu: 0.1             # strength of the pull towards the global model (0 = plain FedAvg)
+
+robust:
+  num_malicious: 1             # Krum: number of attackers it should tolerate (needs n >= 2f + 3)
+
+privacy:                       # differential privacy (Flower central DP, client-side clipping)
+  enabled: false
+  noise_multiplier: 0.5        # sigma: noise std = sigma * clipping_norm / num_hospitals on the average
+  clipping_norm: 0.5           # C: max L2 norm of one hospital's update per round (typical honest update norm is ~1)
+  delta: 1.0e-5                # delta of the (epsilon, delta) guarantee
+
+attack:                        # one or more hospitals behave maliciously
+  enabled: false
+  type: scale                  # label_flip: train on flipped labels | scale: send a boosted, reversed update
+  malicious_clients: [0]       # partition ids of attackers (0 = H1)
+  scale_factor: -5.0           # scale attack: send global + factor * (local - global)
+
+plots:
+  dpi: 300
+  format: png
+
+model:
+  name: small_cnn
+  in_channels: 1               # grayscale X-rays
+  num_classes: 2               # normal vs pneumonia
+  base_channels: 32            # width of first conv block (doubles each block)
+  dropout: 0.3
+  norm: group                  # group (GroupNorm) | batch (BatchNorm). GroupNorm suits FL + DP (see model.py)
+  norm_groups: 8               # GroupNorm groups
+
+training:
+  batch_size: 64
+  epochs: 10                   # centralized baseline epochs
+  optimizer: adam              # adam | sgd
+  lr: 0.001
+  momentum: 0.9                # used only for sgd
+  weight_decay: 0.0001
+  class_weighting: true        # weight the loss by inverse class frequency
+                               # (train set is ~74% pneumonia; this stops the model
+                               #  from simply predicting the majority class)
+
+evaluation:
+  decision_threshold: 0.5      # P(pneumonia) >= threshold -> predict pneumonia
+  select_best_on: auc          # metric on the validation set used to pick the best epoch
+
+report:
+  fedprox_mu: 0.1              # which FedProx run appears in figures 1 and 2

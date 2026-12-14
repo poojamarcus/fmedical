@@ -1,0 +1,31 @@
+# Summary of results
+
+Test-set metrics on the official PneumoniaMNIST test split (624 images, 62.5% pneumonia).
+Federated rows: final round. Local-only rows: mean over hospitals.
+
+| experiment                               | hospitals   |   accuracy |   precision |   recall |    f1 |   auc | epsilon   | rounds   | communication_MB   |   runtime_s | notes                                                         |
+|:-----------------------------------------|:------------|-----------:|------------:|---------:|------:|------:|:----------|:---------|:-------------------|------------:|:--------------------------------------------------------------|
+| Centralized                              | –           |      0.899 |       0.902 |    0.941 | 0.921 | 0.961 | –         | –        | –                  |        25.5 |                                                               |
+| Local-only (IID)                         | 4           |      0.886 |       0.905 |    0.916 | 0.91  | 0.956 | –         | –        | –                  |        27.8 | mean of 4 hospitals; accuracy std 0.009, worst hospital 0.875 |
+| Local-only (non-IID α=0.5)               | 4           |      0.817 |       0.823 |    0.947 | 0.873 | 0.799 | –         | –        | –                  |        28.8 | mean of 4 hospitals; accuracy std 0.112, worst hospital 0.625 |
+| FedAvg (IID)                             | 4           |      0.881 |       0.867 |    0.956 | 0.91  | 0.959 | –         | 30       | 134.6              |       140.9 |                                                               |
+| FedAvg (non-IID α=0.5)                   | 4           |      0.837 |       0.798 |    0.99  | 0.883 | 0.954 | –         | 30       | 134.6              |       149.4 |                                                               |
+| FedProx μ=0.01 (non-IID α=0.5)           | 4           |      0.841 |       0.804 |    0.987 | 0.886 | 0.955 | –         | 30       | 134.6              |       137.3 |                                                               |
+| FedProx μ=0.1 (non-IID α=0.5)            | 4           |      0.891 |       0.876 |    0.962 | 0.917 | 0.959 | –         | 30       | 134.6              |       138.2 |                                                               |
+| FedProx μ=1 (non-IID α=0.5)              | 4           |      0.899 |       0.906 |    0.936 | 0.921 | 0.962 | –         | 30       | 134.6              |       135.1 |                                                               |
+| FedAvg (non-IID α=0.1)                   | 4           |      0.655 |       0.645 |    1     | 0.784 | 0.919 | –         | 30       | 134.6              |       138.2 |                                                               |
+| FedProx μ=0.1 (non-IID α=0.1)            | 4           |      0.817 |       0.779 |    0.987 | 0.871 | 0.943 | –         | 30       | 134.6              |       141.8 |                                                               |
+| FedAvg + DP σ=0 (non-IID α=0.5)          | 4           |      0.841 |       0.801 |    0.992 | 0.887 | 0.953 | –         | 30       | 89.8               |       108   | clipping only, no noise (ε = ∞)                               |
+| FedAvg + DP σ=0.1 (non-IID α=0.5)        | 4           |      0.827 |       0.789 |    0.987 | 0.877 | 0.953 | 1765      | 30       | 89.8               |       110.3 |                                                               |
+| FedAvg + DP σ=0.3 (non-IID α=0.5)        | 4           |      0.848 |       0.836 |    0.941 | 0.885 | 0.916 | 255       | 30       | 89.8               |       117.3 |                                                               |
+| FedAvg + DP σ=1 (non-IID α=0.5)          | 4           |      0.601 |       0.627 |    0.89  | 0.736 | 0.611 | 41.3      | 30       | 89.8               |       117.9 |                                                               |
+| FedAvg + DP σ=3 (non-IID α=0.5)          | 4           |      0.625 |       0.625 |    1     | 0.769 | 0.5   | 10.4      | 30       | 89.8               |       284.7 |                                                               |
+| FedAvg, no attack (IID, 5 hospitals)     | 5           |      0.885 |       0.873 |    0.954 | 0.912 | 0.956 | –         | 30       | 168.3              |       196.4 |                                                               |
+| Median, no attack (IID, 5 hospitals)     | 5           |      0.888 |       0.877 |    0.954 | 0.914 | 0.956 | –         | 30       | 168.3              |       197.1 |                                                               |
+| Krum, no attack (IID, 5 hospitals)       | 5           |      0.878 |       0.879 |    0.933 | 0.905 | 0.95  | –         | 30       | 168.3              |       205.6 |                                                               |
+| FedAvg, label flip (IID, 5 hospitals)    | 5           |      0.755 |       0.984 |    0.618 | 0.759 | 0.943 | –         | 30       | 168.3              |       208.7 |                                                               |
+| Median, label flip (IID, 5 hospitals)    | 5           |      0.891 |       0.926 |    0.897 | 0.911 | 0.956 | –         | 30       | 168.3              |       197.3 |                                                               |
+| Krum, label flip (IID, 5 hospitals)      | 5           |      0.878 |       0.863 |    0.956 | 0.908 | 0.953 | –         | 30       | 168.3              |       221.6 |                                                               |
+| FedAvg, scaled update (IID, 5 hospitals) | 5           |      0.625 |       0.625 |    1     | 0.769 | 0.473 | –         | 30       | 168.3              |       205.1 |                                                               |
+| Median, scaled update (IID, 5 hospitals) | 5           |      0.88  |       0.88  |    0.936 | 0.907 | 0.953 | –         | 30       | 168.3              |       207.4 |                                                               |
+| Krum, scaled update (IID, 5 hospitals)   | 5           |      0.878 |       0.863 |    0.956 | 0.908 | 0.953 | –         | 30       | 168.3              |       208.5 |                                                               |
