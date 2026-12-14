@@ -95,3 +95,9 @@ evaluation:
 
 report:
   fedprox_mu: 0.1              # which FedProx run appears in figures 1 and 2
+
+# How the simulation uses this machine. Changes speed and memory, never results,
+# so finished experiments stay valid when these change.
+runtime:
+  ray_num_cpus: null           # CPUs Flower's Ray backend may use (null = all). 1 = one hospital
+                               # trains at a time, the least memory (used by the hosted dashboard)

@@ -14,11 +14,13 @@ import os
 import random
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import torch
 import yaml
+
+if TYPE_CHECKING:  # torch is imported lazily so config tools stay lightweight
+    import torch
 
 # Project root = parent of src/. All relative paths in the config resolve from here,
 # so scripts work no matter which directory you launch them from.
@@ -118,6 +120,8 @@ def set_seed(seed: int) -> None:
     Same seed + same config + same hardware -> same numbers. (GPU kernels can
     still differ slightly between GPU models; on CPU results are exact.)
     """
+    import torch
+
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -130,6 +134,8 @@ def set_seed(seed: int) -> None:
 
 def make_generator(seed: int) -> torch.Generator:
     """A dedicated torch RNG, e.g. for DataLoader shuffling, independent of global state."""
+    import torch
+
     g = torch.Generator()
     g.manual_seed(seed)
     return g
@@ -137,6 +143,8 @@ def make_generator(seed: int) -> torch.Generator:
 
 def get_device(name: str = "auto") -> torch.device:
     """Pick the compute device. ``auto`` uses a GPU when one is available."""
+    import torch
+
     if name == "auto":
         return torch.device("cuda" if torch.cuda.is_available() else "cpu")
     return torch.device(name)

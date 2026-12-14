@@ -15,3 +15,12 @@ def test_dashboard_renders() -> None:
     at = AppTest.from_file(str(APP), default_timeout=120).run()
     assert not at.exception, [e.value for e in at.exception]
     assert any(b.label == "Run simulation" for b in at.button)
+
+
+def test_dashboard_renders_in_hosted_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With FLM_HOSTED=1 (small cloud hosts) the run controls are capped and still render."""
+    monkeypatch.setenv("FLM_HOSTED", "1")
+    at = AppTest.from_file(str(APP), default_timeout=120).run()
+    assert not at.exception, [e.value for e in at.exception]
+    maxima = {s.label: s.max for s in at.slider}
+    assert maxima["Number of hospitals"] == 3 and maxima["Rounds"] == 5

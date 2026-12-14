@@ -19,7 +19,7 @@ matplotlib.use("Agg")  # file output only; works on servers / Colab with no disp
 import matplotlib.pyplot as plt
 import numpy as np
 
-from src.data import CLASS_NAMES
+from src.partition import CLASS_NAMES
 
 # --- shared style ----------------------------------------------------------------
 CLASS_COLORS: list[str] = ["#257de0", "#f47230"]   # normal, pneumonia

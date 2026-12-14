@@ -17,7 +17,7 @@ import numpy as np
 from flwr.app import ArrayRecord, Context, MetricRecord, RecordDict
 from torch import nn
 
-from src.data import partition_tag
+from src.naming import run_name  # noqa: F401  (re-exported)
 from src.utils import PROJECT_ROOT, load_config, set_project_root
 
 # Keys used inside Flower messages. One place, so client and server always agree.
@@ -53,22 +53,6 @@ def cfg_from_context(context: Context) -> dict[str, Any]:
     return load_config(path, overrides)
 
 
-def run_name(cfg: dict[str, Any]) -> str:
-    """Name used for result files, e.g. ``fedavg_dirichlet_a0.5_n4`` or ``krum_iid_n5_attack-scale``.
-
-    Encodes every setting that changes the experiment, so runs never overwrite each other.
-    """
-    strategy = cfg["federated"]["strategy"]
-    if strategy == "fedprox":
-        strategy += f"-mu{cfg['fedprox']['proximal_mu']:g}"
-    name = f"{strategy}_{partition_tag(cfg)}"
-    if cfg["privacy"]["enabled"]:
-        name += f"_dp-s{cfg['privacy']['noise_multiplier']:g}-c{cfg['privacy']['clipping_norm']:g}"
-    if cfg["attack"]["enabled"]:
-        a = cfg["attack"]
-        name += f"_attack-{a['type']}" + (f"{a['scale_factor']:g}" if a["type"] == "scale" else "")
-        name += f"-m{len(a['malicious_clients'])}"
-    return name
 
 
 def model_to_arrays(model: nn.Module) -> ArrayRecord:

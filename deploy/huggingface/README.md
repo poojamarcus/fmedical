@@ -19,6 +19,8 @@ malicious hospital) and browse the full study's results.
 
 Code, documentation and results: https://github.com/poojamarcus/fmedical
 
+Note: Hugging Face now requires a PRO subscription for Docker Spaces.
+
 This Space builds from that GitHub repository (see `Dockerfile`). To pick up new
 commits, use **Settings → Factory rebuild**. One live simulation runs at a time; a
 10-round run takes about 2–3 minutes on the free CPU hardware.

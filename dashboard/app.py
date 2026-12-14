@@ -16,8 +16,10 @@ to ``results/dashboard/`` so they never mix with the report's results.
 from __future__ import annotations
 
 import json
+import os
 import queue
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -32,7 +34,7 @@ import streamlit as st
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.data import CLASS_NAMES, get_labels, load_split, partition_counts, partition_data  # noqa: E402
+from src.partition import CLASS_NAMES, cached_labels, partition_counts, partition_data  # noqa: E402
 from src.plots import CLASS_COLORS, METHOD_COLORS  # noqa: E402
 from src.privacy import gaussian_epsilon  # noqa: E402
 from src.run_federated import run_federated  # noqa: E402
@@ -40,6 +42,12 @@ from src.utils import apply_overrides, load_config, resolve_path  # noqa: E402
 
 RESULTS_DIR = resolve_path(load_config()["paths"]["results_dir"])
 DASHBOARD_RESULTS = "results/dashboard"
+# Small shared hosts (e.g. Streamlit Community Cloud, ~1 CPU and ~2.7 GB RAM) cannot
+# run the full-size simulation, so live runs are capped there. Set FLM_HOSTED=1 to
+# force these limits, FLM_HOSTED=0 to lift them. Streamlit Cloud runs apps from /mount/src.
+HOSTED = os.environ.get("FLM_HOSTED", "1" if str(Path(__file__).resolve()).startswith("/mount/src/") else "0") == "1"
+LIMITS = ({"hospitals": (2, 3, 3), "rounds": (1, 5, 5), "epochs": (1, 1, 1)} if HOSTED else
+          {"hospitals": (2, 8, 4), "rounds": (1, 30, 10), "epochs": (1, 3, 1)})  # (min, max, default)
 # Published copy of the full study (tracked by git). Used when results/ has no
 # summary yet, e.g. on a fresh clone or a hosted deployment.
 DOCS_DIR = resolve_path("docs")
@@ -57,8 +65,24 @@ st.set_page_config(page_title="Federated Learning for Chest X-rays", page_icon="
 # =============================================================================
 @st.cache_data(show_spinner=False)
 def train_labels() -> np.ndarray:
-    """Training labels (loaded once; used for the partition preview)."""
-    return get_labels(load_split(load_config(), "train"))
+    """Training labels (loaded once; used for the partition preview).
+
+    Read from the dataset file with NumPy, so the dashboard process never loads
+    PyTorch (which saves several hundred MB on small hosts). Only if the dataset
+    has not been downloaded yet does it fall back to the PyTorch loader.
+    """
+    cfg = load_config()
+    labels = cached_labels(resolve_path(cfg["paths"]["data_dir"]), cfg["data"]["dataset"],
+                           cfg["data"]["image_size"], "train")
+    if labels is None:
+        # First run on a fresh host: download the dataset in a short-lived child process,
+        # so the memory PyTorch needs for that is released as soon as it finishes.
+        code = ("from src.utils import load_config; from src.data import load_split; cfg = load_config(); "
+                "[load_split(cfg, s) for s in ('train', 'val', 'test')]")
+        subprocess.run([sys.executable, "-c", code], cwd=PROJECT_ROOT, check=True)
+        labels = cached_labels(resolve_path(cfg["paths"]["data_dir"]), cfg["data"]["dataset"],
+                               cfg["data"]["image_size"], "train")
+    return labels
 
 
 def load_json(path: Path) -> dict[str, Any] | None:
@@ -95,6 +119,10 @@ def base_layout(fig: go.Figure, title: str, y_title: str, height: int = 320) -> 
         legend={"orientation": "h", "y": -0.2}, hovermode="x unified", yaxis_title=y_title,
     )
     fig.update_xaxes(showgrid=False)
+    # Round axes: whole-number ticks only (no "round 1.5" on short runs).
+    xs = [x for trace in fig.data if trace.x is not None for x in trace.x]
+    if xs and all(isinstance(x, (int, np.integer)) for x in xs):
+        fig.update_xaxes(tick0=0, dtick=1 if max(xs) <= 15 else 5)
     return fig
 
 
@@ -265,7 +293,10 @@ with tab_live:
     controls, preview = st.columns([1, 2])
     with controls:
         st.subheader("Setup")
-        n = st.slider("Number of hospitals", 2, 8, 4, disabled=running)
+        if HOSTED:
+            st.caption("Online demo: runs are capped at 3 hospitals, 5 rounds and 1 local epoch to fit the "
+                       "free hosting. The *Saved results* tab has the full study (4–5 hospitals, 30 rounds).")
+        n = st.slider("Number of hospitals", *LIMITS["hospitals"], disabled=running)
         partition = st.radio("How patients are spread across hospitals", ["IID (similar mix)", "Non-IID (skewed)"],
                              index=1, horizontal=True, disabled=running)
         alpha = st.select_slider("Skew α (smaller = more uneven)", [0.1, 0.3, 0.5, 1.0, 10.0, 100.0], value=0.5,
@@ -273,8 +304,13 @@ with tab_live:
         strategy = st.selectbox("Aggregation strategy", list(STRATEGIES), disabled=running,
                                 help="FedProx helps with skewed data; Median and Krum resist malicious hospitals.")
         mu = st.select_slider("FedProx μ", [0.01, 0.1, 1.0], value=0.1, disabled=running or strategy != "FedProx")
-        rounds = st.slider("Rounds", 1, 30, 10, disabled=running)
-        epochs = st.slider("Local epochs per round", 1, 3, 1, disabled=running)
+        rounds = st.slider("Rounds", *LIMITS["rounds"], disabled=running)
+        lo, hi, default = LIMITS["epochs"]
+        if lo == hi:  # a slider needs min < max
+            epochs = lo
+            st.markdown(f"Local epochs per round: **{lo}**")
+        else:
+            epochs = st.slider("Local epochs per round", lo, hi, default, disabled=running)
 
         dp = st.toggle("Differential privacy", value=False, disabled=running)
         sigma = st.select_slider("Noise multiplier σ", [0.1, 0.3, 0.5, 1.0, 2.0, 3.0], value=0.3,
@@ -298,7 +334,7 @@ with tab_live:
             f"attack.enabled={str(attack).lower()}",
             f"attack.type={'scale' if attack_type == 'Scaled update' else 'label_flip'}",
             f"paths.results_dir={DASHBOARD_RESULTS}",
-        ]
+        ] + (["runtime.ray_num_cpus=1"] if HOSTED else [])  # one hospital at a time: fits small hosts
         if st.button("Run simulation", type="primary", disabled=running, width="stretch"):
             if start_run(overrides):
                 st.rerun()
@@ -308,7 +344,13 @@ with tab_live:
 
     with preview:
         cfg = apply_overrides(load_config(), overrides)
-        counts = partition_counts(train_labels(), partition_data(train_labels(), cfg), 2)
+        try:
+            labels = train_labels()
+        except subprocess.CalledProcessError:
+            st.error("Could not download the PneumoniaMNIST dataset (needed on first start). "
+                     "Check the internet connection, then reload the page.")
+            st.stop()
+        counts = partition_counts(labels, partition_data(labels, cfg), 2)
         st.plotly_chart(partition_figure(counts, "Preview: each hospital's private training data"),
                         key="preview_part", theme=None)
         st.caption("Each hospital keeps its own images. In every round it trains locally and sends back only its "

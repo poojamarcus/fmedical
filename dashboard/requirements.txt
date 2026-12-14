@@ -1,0 +1,25 @@
+# Dependencies for hosting the dashboard on Streamlit Community Cloud, which reads
+# the requirements file next to the app's main file. It installs the CPU-only
+# PyTorch build (much smaller) and the versions the project was tested with.
+# For local development use the requirements.txt in the project root.
+# --find-links (not --extra-index-url) so that only torch / torchvision come from the
+# PyTorch site: uv, which Streamlit Cloud uses, takes each package from the first index
+# that has it, and the PyTorch index also hosts outdated copies of other packages.
+--find-links https://download.pytorch.org/whl/cpu/torch/
+--find-links https://download.pytorch.org/whl/cpu/torchvision/
+torch==2.15.0+cpu
+torchvision==0.29.2+cpu
+numpy>=1.24
+scikit-learn>=1.3
+pyyaml>=6.0
+tqdm>=4.66
+medmnist>=3.0
+flwr[simulation]==1.46.0
+matplotlib>=3.7
+pandas>=2.0
+tabulate>=0.9
+plotly>=5.18
+streamlit==1.68.0
+# Flower pins uvicorn < 0.50; with websockets 17 that combination can drop the app's
+# browser connection behind a reverse proxy (as on Streamlit Cloud), so stay on 16.1.1+.
+websockets>=16.1.1,<17

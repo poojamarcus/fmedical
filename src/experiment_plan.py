@@ -11,8 +11,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from src.data import partition_tag
-from src.fl_common import run_name
+from src.naming import run_name
+from src.partition import partition_tag
 from src.utils import resolve_path
 
 NON_IID = ["partition.mode=dirichlet", "partition.alpha=0.5"]
@@ -100,7 +100,8 @@ def load_result(path: Path, cfg: dict[str, Any] | None = None) -> dict[str, Any]
 
 # Config sections that only affect figures, not training: changing them must not
 # force experiments to be recomputed.
-PRESENTATION_SECTIONS: frozenset[str] = frozenset({"report", "plots"})
+# Sections that never change training results (ignored when deciding whether to re-run).
+PRESENTATION_SECTIONS: frozenset[str] = frozenset({"report", "plots", "runtime"})
 
 
 def _training_part(cfg: dict[str, Any]) -> dict[str, Any]:

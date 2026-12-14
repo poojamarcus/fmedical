@@ -194,16 +194,47 @@ streamlit run dashboard/app.py
   run file (federated, local-only or centralized).
 * **How it works**: a short explanation for a non-technical audience.
 
+Only one live simulation runs at a time, even with several visitors. When the
+local `results/` folder has no summary (a fresh clone or a hosted copy), the
+*Saved results* tab reads the published copy in `docs/`.
+
+### Put the dashboard online (Streamlit Community Cloud, free)
+
+The repository is ready for [Streamlit Community Cloud](https://share.streamlit.io):
+
+1. Sign in at https://share.streamlit.io with your GitHub account and allow it to
+   read your repositories.
+2. Click **Create app**, then **Deploy a public app from GitHub**, and fill in:
+   repository `poojamarcus/fmedical`, branch `main`, main file path
+   `dashboard/app.py`, and an app URL of your choice.
+3. Under **Advanced settings**, choose **Python 3.12**.
+4. Click **Deploy**. The first build installs PyTorch and Flower, which takes
+   about 5–10 minutes. The first page load then downloads the dataset (4 MB).
+
+Streamlit Cloud installs `dashboard/requirements.txt` (the file next to the app):
+CPU-only PyTorch and the exact tested versions. The free hosts are small (about 1
+CPU and 2.7 GB of memory), so the app detects them and **caps live runs at 3
+hospitals, 5 rounds and 1 local epoch**, with one hospital training at a time.
+In a test under those limits, a run needed about 2.3 GB of memory and took about
+a minute. Set the environment variable `FLM_HOSTED=1` to get the same limits
+anywhere, or `FLM_HOSTED=0` to lift them. The *Saved results* tab always shows
+the full study.
+
+Other options: the `Dockerfile` in the project root runs the full, uncapped app
+anywhere Docker runs (`docker build -t fl-medical .`, then
+`docker run -p 7860:7860 fl-medical`). `deploy/huggingface/` holds a Hugging
+Face Space set-up, but Docker Spaces now need a Hugging Face PRO subscription.
+
 ### Tests
 
 ```bash
-pytest -q                 # 52 tests, including one real Flower round (~30 s)
+pytest -q                 # 53 tests, including one real Flower round (~30 s)
 pytest -q -m "not slow"   # skip the Flower simulation test
 ```
 
 They cover partitioning (no overlap, every sample used, sizes, determinism),
 the model forward pass, the privacy guard, the ε accounting, one real FL round,
-the experiment plan and caching, and a dashboard render.
+the experiment plan and caching, and a dashboard render (local and hosted mode).
 
 ## 5. Results
 
@@ -297,7 +328,8 @@ The full table, with precision, recall, F1 and runtimes, is in [`docs/summary.md
 ```
 config/default.yaml      all settings (no magic numbers in code)
 src/
-  data.py                dataset loading, IID / Dirichlet partitioning
+  data.py                dataset loading and each hospital's datasets
+  partition.py           IID / Dirichlet partitioning (NumPy only)
   model.py               SmallCNN
   train_utils.py         training loop, metrics
   centralized.py         centralized baseline
@@ -308,11 +340,15 @@ src/
   fl_server.py           Flower ServerApp, strategies, tracking
   privacy.py             DP client mod + epsilon accounting
   run_federated.py       launches `flwr run`
+  naming.py              result-file names for runs
   experiment_plan.py     the 24 experiments
   report.py, plots.py    figures + summary tables
 experiments/run_all.py   run everything + build the report
 dashboard/app.py         Streamlit dashboard
-docs/                    final figures + summary table (copied by the report)
+dashboard/requirements.txt  pinned dependencies for Streamlit Community Cloud
+docs/                    final figures, summary table and run files (copied by the report)
+Dockerfile               container for the dashboard
+deploy/huggingface/      Hugging Face Space set-up (needs PRO)
 tests/                   pytest suite
 results/                 all outputs (git-ignored)
 ```

@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from src.fl_common import run_name
+from src.naming import run_name
 from src.utils import DEFAULT_CONFIG, PROJECT_ROOT, base_arg_parser, load_config, resolve_path
 
 
@@ -90,7 +90,8 @@ def run_federated(
         _flwr_executable(), "run", str(PROJECT_ROOT), "local", "--stream",
         "--run-config", str(run_cfg_file),
         "--federation-config",
-        f"num_supernodes={cfg['partition']['num_clients']} client_resources_num_cpus={fcfg['client_num_cpus']}",
+        f"num_supernodes={cfg['partition']['num_clients']} client_resources_num_cpus={fcfg['client_num_cpus']}"
+        + (f" init_args_num_cpus={cfg['runtime']['ray_num_cpus']}" if cfg["runtime"]["ray_num_cpus"] else ""),
     ]
     # No usage statistics or update checks sent to Flower's servers (also lets it run offline).
     env = {**os.environ, "FLWR_TELEMETRY_ENABLED": "0", "FLWR_DISABLE_UPDATE_CHECK": "1"}
