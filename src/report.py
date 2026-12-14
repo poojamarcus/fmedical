@@ -204,24 +204,29 @@ def build_report(config_path: str | Path = DEFAULT_CONFIG, quick: bool = False) 
         cols = ["experiment", "accuracy", "recall", "auc", "epsilon", "communication_MB"]
         print(df[cols].to_string(index=False, float_format=lambda v: f"{v:.3f}"))
     if not quick and figures:
-        paths += publish_to_docs(figures, [p for p in paths if Path(p).suffix == ".md"])
+        runs = sorted(p for p in results_dir.glob("*.json")
+                      if p.name.startswith(("federated_", "local_only_", "centralized")))
+        paths += publish_to_docs(figures, paths, runs)
     print("\nWrote:")
     for p in paths + figures:
         print(f"  {p}")
     return {"tables": paths, "figures": figures, "summary": df}
 
 
-def publish_to_docs(figures: list[Path], tables: list[Path], docs_dir: Path = DOCS_DIR) -> list[Path]:
-    """Copy the report figures and Markdown table to ``docs/`` so the README can show them.
+def publish_to_docs(figures: list[Path], tables: list[Path], runs: list[Path],
+                    docs_dir: Path = DOCS_DIR) -> list[Path]:
+    """Copy figures, summary tables and per-run result files to ``docs/``.
 
-    Only the full study is published; ``--quick`` smoke-test results never are.
+    ``docs/`` is tracked by git (``results/`` is not), so the README can show the
+    figures and a hosted dashboard can browse the saved results. Only the full
+    study is published; ``--quick`` smoke-test results never are.
     """
-    (docs_dir / "figures").mkdir(parents=True, exist_ok=True)
+    targets = {"figures": figures, "": tables, "runs": runs}
     copied = []
-    for src in figures:
-        copied.append(Path(shutil.copy2(src, docs_dir / "figures" / Path(src).name)))
-    for src in tables:
-        copied.append(Path(shutil.copy2(src, docs_dir / Path(src).name)))
+    for sub, files in targets.items():
+        (docs_dir / sub).mkdir(parents=True, exist_ok=True)
+        for src in files:
+            copied.append(Path(shutil.copy2(src, docs_dir / sub / Path(src).name)))
     return copied
 
 

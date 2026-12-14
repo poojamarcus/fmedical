@@ -40,6 +40,9 @@ from src.utils import apply_overrides, load_config, resolve_path  # noqa: E402
 
 RESULTS_DIR = resolve_path(load_config()["paths"]["results_dir"])
 DASHBOARD_RESULTS = "results/dashboard"
+# Published copy of the full study (tracked by git). Used when results/ has no
+# summary yet, e.g. on a fresh clone or a hosted deployment.
+DOCS_DIR = resolve_path("docs")
 # Fixed order, never cycled: hospital k always gets the same colour.
 HOSPITAL_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
 STRATEGIES = {"FedAvg": "fedavg", "FedProx": "fedprox", "Median": "median", "Krum": "krum"}
@@ -65,10 +68,23 @@ def load_json(path: Path) -> dict[str, Any] | None:
         return None
 
 
+def saved_study() -> tuple[Path, Path, Path]:
+    """(summary.csv, figure folder, run-file folder): local results if present, else docs/."""
+    if (RESULTS_DIR / "summary.csv").exists():
+        return RESULTS_DIR / "summary.csv", RESULTS_DIR / "plots", RESULTS_DIR
+    return DOCS_DIR / "summary.csv", DOCS_DIR / "figures", DOCS_DIR / "runs"
+
+
 def centralized_reference() -> dict[str, float] | None:
-    """Centralized test metrics, if that baseline has been run (drawn as an upper-bound line)."""
-    res = load_json(RESULTS_DIR / "centralized.json")
+    """Centralized test metrics, if that baseline exists (drawn as an upper-bound line)."""
+    res = load_json(RESULTS_DIR / "centralized.json") or load_json(DOCS_DIR / "runs" / "centralized.json")
     return res["test_metrics"] if res else None
+
+
+@st.cache_resource
+def simulation_lock() -> threading.Lock:
+    """One lock shared by all browser sessions: a hosted app runs one simulation at a time."""
+    return threading.Lock()
 
 
 def base_layout(fig: go.Figure, title: str, y_title: str, height: int = 320) -> go.Figure:
@@ -189,8 +205,14 @@ def render_federated_result(res: dict[str, Any], key_prefix: str) -> None:
 # =============================================================================
 # background run management (survives Streamlit reruns)
 # =============================================================================
-def start_run(overrides: list[str]) -> None:
-    """Launch run_federated in a background thread; log lines go into a queue."""
+def start_run(overrides: list[str]) -> bool:
+    """Launch run_federated in a background thread; log lines go into a queue.
+
+    Returns False (and starts nothing) if another session's simulation is running.
+    """
+    lock = simulation_lock()
+    if not lock.acquire(blocking=False):
+        return False
     q: queue.Queue[str] = queue.Queue()
     state: dict[str, Any] = {"queue": q, "result": None, "error": None, "rounds": [], "log": [],
                              "overrides": overrides, "started": time.time(), "finished": None}
@@ -202,11 +224,13 @@ def start_run(overrides: list[str]) -> None:
             state["error"] = f"{type(exc).__name__}: {exc}"
         finally:
             state["finished"] = time.time()
+            lock.release()
 
     thread = threading.Thread(target=worker, daemon=True)
     state["thread"] = thread
     st.session_state["run"] = state
     thread.start()
+    return True
 
 
 def drain(state: dict[str, Any]) -> None:
@@ -276,8 +300,9 @@ with tab_live:
             f"paths.results_dir={DASHBOARD_RESULTS}",
         ]
         if st.button("Run simulation", type="primary", disabled=running, width="stretch"):
-            start_run(overrides)
-            st.rerun()
+            if start_run(overrides):
+                st.rerun()
+            st.warning("Another visitor's simulation is running. Please try again in a minute or two.")
         if strategy == "Krum" and attack and n < 5:
             st.warning("Krum's guarantee needs at least 5 hospitals for one attacker (n ≥ 2f + 3).")
 
@@ -295,32 +320,39 @@ with tab_live:
 
 # ------------------------------------------------------------------ saved results
 with tab_saved:
-    summary = RESULTS_DIR / "summary.csv"
+    summary, figure_dir, runs_dir = saved_study()
     if summary.exists():
         st.subheader("Summary of all experiments")
         df = pd.read_csv(summary)
         df = df.drop(columns=["group"], errors="ignore")
         if "notes" in df:
             df["notes"] = df["notes"].fillna("")
-        # Show missing values (e.g. no epsilon for non-DP runs) as a dash, not "None".
-        fmt = {c: "{:.3f}" for c in ("accuracy", "precision", "recall", "f1", "auc") if c in df}
-        fmt.update({c: "{:.1f}" for c in ("epsilon", "communication_MB", "runtime_s") if c in df})
-        fmt.update({c: "{:.0f}" for c in ("hospitals", "rounds") if c in df})
-        st.dataframe(df.style.format(fmt, na_rep="–"), hide_index=True)
+        # Format as text so missing values (e.g. no epsilon without DP) show as a dash, not "None".
+        fmt = {c: "{:.3f}" for c in ("accuracy", "precision", "recall", "f1", "auc")}
+        fmt.update({c: "{:.1f}" for c in ("epsilon", "communication_MB", "runtime_s")})
+        fmt.update({c: "{:.0f}" for c in ("hospitals", "rounds")})
+        for col, pattern in fmt.items():
+            if col in df:
+                df[col] = df[col].map(lambda v, p=pattern: "–" if pd.isna(v) else
+                                      ("∞" if v == float("inf") else p.format(v)))
+        st.dataframe(df, hide_index=True)
     else:
         st.info("No summary yet. Run `python experiments/run_all.py` (or `--quick`) to create it.")
 
-    figs = sorted((RESULTS_DIR / "plots").glob("fig*.png"))
+    figs = sorted(figure_dir.glob("fig*.png"))
     if figs:
         st.subheader("Report figures")
         choice = st.selectbox("Figure", figs, format_func=lambda p: p.stem.replace("_", " "))
         st.image(str(choice), width="stretch")
 
     st.subheader("Explore a saved run")
-    files = sorted(p for p in RESULTS_DIR.rglob("*.json")
-                   if ".runs" not in p.parts and p.name.startswith(("federated_", "local_only_", "centralized")))
+    # The saved study plus any runs started from this dashboard.
+    roots = {runs_dir, RESULTS_DIR}
+    files = sorted({p for root in roots if root.exists() for p in root.rglob("*.json")
+                    if ".runs" not in p.parts and p.name.startswith(("federated_", "local_only_", "centralized"))})
     if files:
-        pick = st.selectbox("Results file", files, format_func=lambda p: str(p.relative_to(RESULTS_DIR)))
+        pick = st.selectbox("Results file", files,
+                            format_func=lambda p: str(p.relative_to(resolve_path("."))))
         res = load_json(pick)
         if res is None:
             st.error("Could not read this file.")
